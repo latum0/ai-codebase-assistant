@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import helmet from 'helmet';
-import { ValidationPipe, VersioningType, VERSION_NEUTRAL } from '@nestjs/common';
+import { ValidationPipe, VersioningType } from '@nestjs/common';
 import { urlencoded } from 'express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import cookieParser from 'cookie-parser';
@@ -11,8 +11,7 @@ async function bootstrap() {
   app.setGlobalPrefix(process.env.API_PREFIX ?? 'api');
   app.enableVersioning({
     type: VersioningType.URI,
-    // Keep existing URLs available while introducing /v1 routes.
-    defaultVersion: [VERSION_NEUTRAL, '1'],
+    defaultVersion: '1',
   });
   app.use(helmet());
   app.use(cookieParser());
