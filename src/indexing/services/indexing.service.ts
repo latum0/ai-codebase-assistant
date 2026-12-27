@@ -12,6 +12,7 @@ import { IndexingStatus } from '../entities/indexingRun.entity.js';
 import { IndexedChunkRepository } from '../repositories/indexed-chunk.repository.js';
 import { IndexingRunRepository } from '../repositories/indexing.repository.js';
 import { EmbeddingService } from './embedding.service.js';
+import { CodeChunkerService } from './code-chunker.service.js';
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.ts',
@@ -43,8 +44,6 @@ const SUPPORTED_EXTENSIONS = new Set([
   '.sql',
 ]);
 
-const CHUNK_SIZE = 1200;
-const CHUNK_OVERLAP = 150;
 const MAX_FILE_SIZE_BYTES = 1024 * 1024;
 
 @Injectable()
@@ -57,6 +56,7 @@ export class IndexingService {
     private readonly codebaseService: CodebaseService,
     private readonly storageService: StorageService,
     private readonly embeddingService: EmbeddingService,
+    private readonly codeChunker: CodeChunkerService,
   ) {}
 
   async createIndexingRun(
@@ -179,11 +179,19 @@ export class IndexingService {
             continue;
           }
 
-          const chunks = this.splitIntoChunks(content);
+          const chunks = this.codeChunker.chunk(content, file.path);
 
           for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
             const chunk = chunks[chunkIndex];
-            const embedding = await this.embeddingService.embed(chunk);
+            const embeddingInput = chunk.strategy === 'ast'
+              ? [
+                  'File: ' + file.path,
+                  chunk.className ? 'Class: ' + chunk.className : '',
+                  chunk.symbolName ? 'Symbol: ' + chunk.symbolName : '',
+                  chunk.content,
+                ].filter(Boolean).join('\n')
+              : chunk.content;
+            const embedding = await this.embeddingService.embed(embeddingInput);
 
             await this.indexedChunkRepository.create({
               projectId,
@@ -191,7 +199,7 @@ export class IndexingService {
               indexingRunId: runId,
               filePath: file.path,
               chunkIndex,
-              content: chunk,
+              ...chunk,
               embedding,
             });
 
@@ -295,32 +303,6 @@ export class IndexingService {
     }
 
     return indexingRun;
-  }
-
-  private splitIntoChunks(content: string): string[] {
-    const chunks: string[] = [];
-    let start = 0;
-
-    while (start < content.length) {
-      let end = Math.min(start + CHUNK_SIZE, content.length);
-
-      // Prefer a nearby line or word boundary so code is easier to read.
-      if (end < content.length) {
-        const newline = content.lastIndexOf('\n', end);
-        const space = content.lastIndexOf(' ', end);
-        const boundary = Math.max(newline, space);
-
-        if (boundary > start + CHUNK_SIZE * 0.6) end = boundary;
-      }
-
-      const chunk = content.slice(start, end).trim();
-      if (chunk) chunks.push(chunk);
-
-      if (end >= content.length) break;
-      start = Math.max(end - CHUNK_OVERLAP, start + 1);
-    }
-
-    return chunks;
   }
 
   private errorMessage(error: unknown): string {

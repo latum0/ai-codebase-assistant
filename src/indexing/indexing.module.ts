@@ -9,6 +9,7 @@ import {
 import { IndexedChunkRepository } from './repositories/indexed-chunk.repository.js';
 import { IndexingRunRepository } from './repositories/indexing.repository.js';
 import { EmbeddingService } from './services/embedding.service.js';
+import { CodeChunkerService } from './services/code-chunker.service.js';
 import { IndexingService } from './services/indexing.service.js';
 import {
   IndexingRun,
@@ -29,6 +30,7 @@ import {
     IndexingRunRepository,
     IndexedChunkRepository,
     EmbeddingService,
+    CodeChunkerService,
   ],
   exports: [IndexedChunkRepository, EmbeddingService],
 })
