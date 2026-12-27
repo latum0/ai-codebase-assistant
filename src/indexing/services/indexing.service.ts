@@ -12,7 +12,7 @@ import { IndexingStatus } from '../entities/indexingRun.entity.js';
 import { IndexedChunkRepository } from '../repositories/indexed-chunk.repository.js';
 import { IndexingRunRepository } from '../repositories/indexing.repository.js';
 import { EmbeddingService } from './embedding.service.js';
-import { CodeChunkerService } from './code-chunker.service.js';
+import { CodeChunkerService, type CodeChunk } from './code-chunker.service.js';
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.ts',
@@ -181,12 +181,14 @@ export class IndexingService {
 
           const chunks = await this.codeChunker.limitTokens(
             this.codeChunker.chunk(content, file.path),
-            (chunk) => this.embeddingService.countTokens(chunk),
+            (chunk) => this.embeddingService.countTokens(this.embeddingText(file.path, chunk)),
           );
 
           for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
             const chunk = chunks[chunkIndex];
-            const embedding = await this.embeddingService.embed(chunk);
+            const embedding = await this.embeddingService.embed(
+              this.embeddingText(file.path, chunk),
+            );
 
             await this.indexedChunkRepository.create({
               projectId,
@@ -194,7 +196,7 @@ export class IndexingService {
               indexingRunId: runId,
               filePath: file.path,
               chunkIndex,
-              content: chunk,
+              ...chunk,
               embedding,
             });
 
@@ -298,6 +300,17 @@ export class IndexingService {
     }
 
     return indexingRun;
+  }
+
+  private embeddingText(filePath: string, chunk: CodeChunk): string {
+    return chunk.strategy === 'ast'
+      ? [
+          'File: ' + filePath,
+          chunk.className ? 'Class: ' + chunk.className : '',
+          chunk.symbolName ? 'Symbol: ' + chunk.symbolName : '',
+          chunk.content,
+        ].filter(Boolean).join('\n')
+      : chunk.content;
   }
 
   private errorMessage(error: unknown): string {

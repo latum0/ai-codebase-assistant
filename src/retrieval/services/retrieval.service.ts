@@ -42,10 +42,14 @@ export class RetrievalService {
       question: question.trim(),
       answer,
       sources: retrieval.results.map(
-        ({ filePath, chunkIndex, score }) => ({
+        ({ filePath, chunkIndex, score, symbolName, className, startLine, endLine }) => ({
           filePath,
           chunkIndex,
           score,
+          symbolName,
+          className,
+          startLine,
+          endLine,
         }),
       ),
     };
@@ -92,6 +96,11 @@ export class RetrievalService {
         filePath: chunk.filePath,
         chunkIndex: chunk.chunkIndex,
         content: chunk.content,
+        symbolName: chunk.symbolName,
+        className: chunk.className,
+        startLine: chunk.startLine,
+        endLine: chunk.endLine,
+        strategy: chunk.strategy,
         score,
       }));
 
