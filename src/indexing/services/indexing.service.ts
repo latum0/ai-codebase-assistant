@@ -179,19 +179,14 @@ export class IndexingService {
             continue;
           }
 
-          const chunks = this.codeChunker.chunk(content, file.path);
+          const chunks = await this.codeChunker.limitTokens(
+            this.codeChunker.chunk(content, file.path),
+            (chunk) => this.embeddingService.countTokens(chunk),
+          );
 
           for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
             const chunk = chunks[chunkIndex];
-            const embeddingInput = chunk.strategy === 'ast'
-              ? [
-                  'File: ' + file.path,
-                  chunk.className ? 'Class: ' + chunk.className : '',
-                  chunk.symbolName ? 'Symbol: ' + chunk.symbolName : '',
-                  chunk.content,
-                ].filter(Boolean).join('\n')
-              : chunk.content;
-            const embedding = await this.embeddingService.embed(embeddingInput);
+            const embedding = await this.embeddingService.embed(chunk);
 
             await this.indexedChunkRepository.create({
               projectId,
@@ -199,7 +194,7 @@ export class IndexingService {
               indexingRunId: runId,
               filePath: file.path,
               chunkIndex,
-              ...chunk,
+              content: chunk,
               embedding,
             });
 
