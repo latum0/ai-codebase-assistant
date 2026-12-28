@@ -4,6 +4,7 @@ import { CodebaseService } from '../../codebase/services/codebase.service.js';
 import { IndexedChunkRepository } from '../../indexing/repositories/indexed-chunk.repository.js';
 import { EmbeddingService } from '../../indexing/services/embedding.service.js';
 import { OpenModelAnswerService } from './open-model-answer.service.js';
+import { HybridSearchService } from './hybrid-search.service.js';
 
 const DEFAULT_RESULT_LIMIT = 5;
 
@@ -14,6 +15,7 @@ export class RetrievalService {
     private readonly embeddingService: EmbeddingService,
     private readonly codebaseService: CodebaseService,
     private readonly answerService: OpenModelAnswerService,
+    private readonly hybridSearch: HybridSearchService,
   ) {}
 
   async askQuestion(
@@ -81,17 +83,16 @@ export class RetrievalService {
       'CODE_RETRIEVAL_QUERY',
     );
 
-    const scoredChunks = chunks
-      .map((chunk) => ({
-        chunk,
-        score: this.cosineSimilarity(queryVector, chunk.embedding),
-      }))
-      .filter(
-        (item): item is { chunk: (typeof chunks)[number]; score: number } =>
-          item.score !== null,
-      )
-      .sort((left, right) => right.score - left.score)
-      .slice(0, limit)
+    const similarities = chunks.map((chunk) =>
+      this.cosineSimilarity(queryVector, chunk.embedding),
+    );
+    if (!similarities.some((score) => score !== null && Number.isFinite(score))) {
+      throw new ConflictException(
+        'The stored vectors do not match the current embedding model. Re-index this revision before searching.',
+      );
+    }
+
+    const scoredChunks = this.hybridSearch.rank(chunks, similarities, query, limit)
       .map(({ chunk, score }) => ({
         filePath: chunk.filePath,
         chunkIndex: chunk.chunkIndex,
@@ -103,12 +104,6 @@ export class RetrievalService {
         strategy: chunk.strategy,
         score,
       }));
-
-    if (scoredChunks.length === 0) {
-      throw new ConflictException(
-        'The stored vectors do not match the current embedding model. Re-index this revision before searching.',
-      );
-    }
 
     return {
       projectId,
