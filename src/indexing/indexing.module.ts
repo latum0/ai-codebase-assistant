@@ -53,6 +53,6 @@ import {
     EmbeddingService,
     CodeChunkerService,
   ],
-  exports: [IndexedChunkRepository, EmbeddingService],
+  exports: [IndexedChunkRepository, EmbeddingService, IndexingService],
 })
 export class IndexingModule {}

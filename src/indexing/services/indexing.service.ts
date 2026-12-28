@@ -3,7 +3,10 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
 import { Types } from 'mongoose';
 import { CodebaseService } from '../../codebase/services/codebase.service.js';
 import { ProjectRevisionStatus } from '../../codebase/entities/projectRevision.entity.js';
@@ -13,6 +16,11 @@ import { IndexedChunkRepository } from '../repositories/indexed-chunk.repository
 import { IndexingRunRepository } from '../repositories/indexing.repository.js';
 import { EmbeddingService } from './embedding.service.js';
 import { CodeChunkerService, type CodeChunk } from './code-chunker.service.js';
+import {
+  INDEXING_QUEUE,
+  INDEX_REVISION_JOB,
+  type IndexRevisionJob,
+} from '../indexing-queue.constants.js';
 
 const SUPPORTED_EXTENSIONS = new Set([
   '.ts',
@@ -57,6 +65,8 @@ export class IndexingService {
     private readonly storageService: StorageService,
     private readonly embeddingService: EmbeddingService,
     private readonly codeChunker: CodeChunkerService,
+    @InjectQueue(INDEXING_QUEUE)
+    private readonly indexingQueue: Queue<IndexRevisionJob>,
   ) {}
 
   async createIndexingRun(
@@ -98,18 +108,25 @@ export class IndexingService {
       status: IndexingStatus.QUEUED,
     });
 
-    // This MVP runs the job in this server process. The POST can return the
-    // queued run immediately while indexing continues in the background.
-    void this.processIndexingRun(
-      run._id,
-      projectId,
-      revisionId,
-      revision.sourceStoragePrefix,
-    ).catch((error: unknown) => {
-      this.logger.error(
-        `Unexpected error for indexing run ${run._id}: ${this.errorMessage(error)}`,
+    try {
+      await this.indexingQueue.add(INDEX_REVISION_JOB, {
+        runId: run._id.toString(),
+        projectId: projectId.toString(),
+        revisionId: revisionId.toString(),
+        sourceStoragePrefix: revision.sourceStoragePrefix,
+      }, { jobId: run._id.toString() });
+    } catch (error: unknown) {
+      await this.indexingRunRepository.findOneAndUpdate(
+        { _id: run._id, status: IndexingStatus.QUEUED },
+        { $set: {
+          status: IndexingStatus.FAILED,
+          completedAt: new Date(),
+          errorMessage: 'Could not enqueue indexing job.',
+        } },
       );
-    });
+      this.logger.error('Could not enqueue indexing job: ' + this.errorMessage(error));
+      throw new ServiceUnavailableException('Could not enqueue indexing job.');
+    }
 
     return run;
   }
@@ -119,6 +136,7 @@ export class IndexingService {
     projectId: Types.ObjectId,
     revisionId: Types.ObjectId,
     sourceStoragePrefix: string,
+    finalAttempt: boolean,
   ): Promise<void> {
     let filesTotal = 0;
     let filesProcessed = 0;
@@ -126,9 +144,9 @@ export class IndexingService {
     let chunksCreated = 0;
 
     try {
-      // The conditional update makes claiming the queued job atomic.
+      // A stalled or retried job may already be marked RUNNING.
       const claimedRun = await this.indexingRunRepository.findOneAndUpdate(
-        { _id: runId, status: IndexingStatus.QUEUED },
+        { _id: runId, status: { $in: [IndexingStatus.QUEUED, IndexingStatus.RUNNING] } },
         {
           $set: {
             status: IndexingStatus.RUNNING,
@@ -217,6 +235,7 @@ export class IndexingService {
           this.logger.warn(
             `Could not index ${file.path}: ${this.errorMessage(error)}`,
           );
+          throw error;
         }
       }
 
@@ -256,16 +275,17 @@ export class IndexingService {
         { _id: runId },
         {
           $set: {
-            status: IndexingStatus.FAILED,
+            status: finalAttempt ? IndexingStatus.FAILED : IndexingStatus.QUEUED,
             filesTotal,
             filesProcessed,
             filesFailed,
             chunksCreated: 0,
-            completedAt: new Date(),
+            completedAt: finalAttempt ? new Date() : undefined,
             errorMessage: message.slice(0, 1000),
           },
         },
       );
+      throw error;
     }
   }
 
@@ -300,6 +320,19 @@ export class IndexingService {
     }
 
     return indexingRun;
+  }
+
+  async markUnfinishedRunFailed(runId: Types.ObjectId, message: string): Promise<void> {
+    const run = await this.indexingRunRepository.findOneAndUpdate(
+      { _id: runId, status: { $in: [IndexingStatus.QUEUED, IndexingStatus.RUNNING] } },
+      { $set: {
+        status: IndexingStatus.FAILED,
+        completedAt: new Date(),
+        chunksCreated: 0,
+        errorMessage: message.slice(0, 1000),
+      } },
+    );
+    if (run) await this.indexedChunkRepository.deleteMany({ indexingRunId: runId });
   }
 
   private embeddingText(filePath: string, chunk: CodeChunk): string {
