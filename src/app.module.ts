@@ -21,6 +21,8 @@ import { RetrievalModule } from './retrieval/retrieval.module.js';
         PORT: Joi.number().port().default(3000),
         API_PREFIX: Joi.string().default('api'),
         MONGODB_URI: Joi.string().required(),
+        REDIS_HOST: Joi.string().default('localhost'),
+        REDIS_PORT: Joi.number().port().default(6379),
         CORS_ORIGIN: Joi.string().default('http://localhost:5173'),
         // Optional at startup so the API can run before Gemini is configured.
         // Indexing will report a clear error until a key is supplied.

@@ -15,11 +15,27 @@ services:
       NODE_ENV: production
       PORT: 3000
       API_PREFIX: api
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
       MONGODB_URI: ${MONGODB_URI}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
     ports:
       - 3000:3000
+    depends_on:
+      redis:
+        condition: service_healthy
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 10
   db:
     image: mongo:7.0
     restart: unless-stopped
@@ -35,6 +51,7 @@ services:
 
 volumes:
   mongo_data:
+  redis_data:
 
 # The commented out section below is an example of how to define a PostgreSQL
 # database that your application can use. `depends_on` tells Docker Compose to

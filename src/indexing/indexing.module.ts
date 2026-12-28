@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigService } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 import { CodebaseModule } from '../codebase/codebase.module.js';
 import { IndexingController } from './controllers/indexing.controller.js';
@@ -11,6 +13,7 @@ import { IndexingRunRepository } from './repositories/indexing.repository.js';
 import { EmbeddingService } from './services/embedding.service.js';
 import { CodeChunkerService } from './services/code-chunker.service.js';
 import { IndexingService } from './services/indexing.service.js';
+import { INDEXING_QUEUE } from './indexing-queue.constants.js';
 import {
   IndexingRun,
   IndexingRunSchema,
@@ -18,6 +21,24 @@ import {
 
 @Module({
   imports: [
+    BullModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        connection: {
+          host: config.get<string>('REDIS_HOST', 'localhost'),
+          port: config.get<number>('REDIS_PORT', 6379),
+        },
+      }),
+    }),
+    BullModule.registerQueue({
+      name: INDEXING_QUEUE,
+      defaultJobOptions: {
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 2000 },
+        removeOnComplete: { age: 86400, count: 1000 },
+        removeOnFail: { age: 604800, count: 1000 },
+      },
+    }),
     CodebaseModule,
     MongooseModule.forFeature([
       { name: IndexingRun.name, schema: IndexingRunSchema },
