@@ -30,14 +30,26 @@ import {
         },
       }),
     }),
-    BullModule.registerQueue({
+    BullModule.registerQueueAsync({
       name: INDEXING_QUEUE,
-      defaultJobOptions: {
-        attempts: 3,
-        backoff: { type: 'exponential', delay: 2000 },
-        removeOnComplete: { age: 86400, count: 1000 },
-        removeOnFail: { age: 604800, count: 1000 },
-      },
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        // HTTP producers fail promptly while workers retain their reconnecting connection.
+        connection: {
+          host: config.get<string>('REDIS_HOST', 'localhost'),
+          port: config.get<number>('REDIS_PORT', 6379),
+          enableOfflineQueue: false,
+          maxRetriesPerRequest: 1,
+          connectTimeout: 5000,
+        },
+        skipWaitingForReady: true,
+        defaultJobOptions: {
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 2000 },
+          removeOnComplete: { age: 86400, count: 1000 },
+          removeOnFail: { age: 604800, count: 1000 },
+        },
+      }),
     }),
     CodebaseModule,
     MongooseModule.forFeature([
