@@ -8,7 +8,7 @@ describe('CodebaseController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CodebaseController],
-      providers: [CodebaseService],
+      providers: [{ provide: CodebaseService, useValue: {} }],
     }).compile();
 
     controller = module.get<CodebaseController>(CodebaseController);
