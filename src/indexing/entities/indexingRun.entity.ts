@@ -50,3 +50,15 @@ export class IndexingRun {
 export const IndexingRunSchema = SchemaFactory.createForClass(IndexingRun);
 
 IndexingRunSchema.index({ revisionId: 1, createdAt: -1 });
+
+// Enforce one active run even when multiple API instances receive requests.
+IndexingRunSchema.index(
+  { revisionId: 1 },
+  {
+    name: 'one_active_indexing_run_per_revision',
+    unique: true,
+    partialFilterExpression: {
+      status: { $in: [IndexingStatus.QUEUED, IndexingStatus.RUNNING] },
+    },
+  },
+);

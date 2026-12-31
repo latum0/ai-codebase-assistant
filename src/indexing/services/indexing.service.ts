@@ -106,6 +106,12 @@ export class IndexingService {
     const run = await this.indexingRunRepository.create({
       revisionId,
       status: IndexingStatus.QUEUED,
+    }).catch((error: unknown) => {
+      // The unique partial index also covers concurrent requests.
+      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+        throw new ConflictException('This revision is already being indexed.');
+      }
+      throw error;
     });
 
     try {
