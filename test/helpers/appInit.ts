@@ -3,15 +3,22 @@ import { Test } from '@nestjs/testing';
 import { AppModule } from '../../src/app.module.js';
 import { login } from './login.js';
 import cookieParser from 'cookie-parser';
+import { getQueueToken } from '@nestjs/bullmq';
+import type { Queue } from 'bullmq';
+import { INDEXING_QUEUE } from '../../src/indexing/indexing-queue.constants.js';
 
-export const appInit = async (): Promise<{
+export const appInit = async (indexingQueue?: Pick<Queue, 'add'>): Promise<{
   app: INestApplication;
   accessToken: string;
   refreshCookie: string;
 }> => {
-  const moduleRef = await Test.createTestingModule({
+  const builder = Test.createTestingModule({
     imports: [AppModule],
-  }).compile();
+  });
+  if (indexingQueue) {
+    builder.overrideProvider(getQueueToken(INDEXING_QUEUE)).useValue(indexingQueue);
+  }
+  const moduleRef = await builder.compile();
 
   const app = moduleRef.createNestApplication();
 

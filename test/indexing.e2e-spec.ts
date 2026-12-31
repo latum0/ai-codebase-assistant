@@ -8,7 +8,7 @@ import {
   ProjectRevision,
   ProjectRevisionStatus,
 } from '../src/codebase/entities/projectRevision.entity.js';
-import { IndexingService } from '../src/indexing/services/indexing.service.js';
+import { INDEX_REVISION_JOB } from '../src/indexing/indexing-queue.constants.js';
 import { appInit } from './helpers/appInit.js';
 import { createEntity } from './helpers/createEntities.js';
 
@@ -21,7 +21,7 @@ describe('Indexing E2E', () => {
   let runId: string;
 
   let revisionModel: Model<ProjectRevision>;
-  let processIndexingRunSpy: jest.SpyInstance;
+  const indexingQueue = { add: jest.fn<() => Promise<object>>().mockResolvedValue({}) };
 
   const createdIds: string[] = [];
 
@@ -29,17 +29,10 @@ describe('Indexing E2E', () => {
     `/codebase/projects/${projectId}/revisions/${targetRevisionId}/indexing-runs`;
 
   beforeAll(async () => {
-    const session = await appInit();
+    const session = await appInit(indexingQueue as never);
 
     app = session.app;
     ownerToken = session.accessToken;
-
-    // Keep the run QUEUED while testing the POST endpoint. Processing itself
-    // is covered separately; otherwise a quick background run makes the
-    // active-run conflict assertion timing-dependent.
-    processIndexingRunSpy = jest
-      .spyOn(app.get(IndexingService), 'processIndexingRun')
-      .mockResolvedValue(undefined);
 
     const project = await createEntity(
       ownerToken,
@@ -96,13 +89,12 @@ describe('Indexing E2E', () => {
 
       runId = response.body._id;
 
-      expect(processIndexingRunSpy).toHaveBeenCalledTimes(1);
-      const [startedRunId, startedProjectId, startedRevisionId, storagePrefix] =
-        processIndexingRunSpy.mock.calls[0];
-      expect(String(startedRunId)).toBe(runId);
-      expect(String(startedProjectId)).toBe(projectId);
-      expect(String(startedRevisionId)).toBe(revisionId);
-      expect(storagePrefix).toBe('test/source/');
+      expect(indexingQueue.add).toHaveBeenCalledWith(INDEX_REVISION_JOB, {
+        runId,
+        projectId,
+        revisionId,
+        sourceStoragePrefix: 'test/source/',
+      }, { jobId: runId });
     });
 
     it('should prevent another active indexing run', async () => {
