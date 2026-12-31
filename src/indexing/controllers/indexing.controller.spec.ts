@@ -7,7 +7,7 @@ describe('IndexingController', () => {
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [IndexingController],
-      providers: [IndexingService],
+      providers: [{ provide: IndexingService, useValue: {} }],
     }).compile();
 
     controller = module.get<IndexingController>(IndexingController);
